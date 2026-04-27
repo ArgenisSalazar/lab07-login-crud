@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Lab07 - Login + CRUD</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f0f2f5; }
+    .container { max-width: 800px; margin: 30px auto; padding: 0 16px; }
+    h1 { color: #232f3e; margin-bottom: 20px; }
+    h2 { color: #232f3e; margin-bottom: 12px; }
+    .card { background: white; border-radius: 8px; padding: 24px; margin-bottom: 20px;
+            box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+    input { width: 100%; padding: 8px 12px; border: 1px solid #ccc;
+            border-radius: 4px; margin-bottom: 10px; font-size: 14px; }
+    button { padding: 8px 18px; border: none; border-radius: 4px;
+             cursor: pointer; font-size: 14px; }
+    .btn-primary { background: #ff9900; color: #fff; }
+    .btn-danger  { background: #d32f2f; color: #fff; }
+    .btn-edit    { background: #1976d2; color: #fff; }
+    .btn-logout  { background: #555; color: #fff; margin-left: 12px; }
+    #msg { padding: 10px; border-radius: 4px; margin-bottom: 14px; display: none; }
+    .ok  { background: #e8f5e9; color: #2e7d32; }
+    .err { background: #ffebee; color: #c62828; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #232f3e; color: white; }
+    .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .form-row input { flex: 1; min-width: 120px; }
+    #loginSection  { display: block; }
+    #appSection    { display: none; }
+    .badge { font-size: 11px; background: #ff9900; color: white;
+             padding: 2px 8px; border-radius: 10px; margin-left: 8px; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- LOGIN -->
+  <div id="loginSection" class="card">
+    <h1>🔐 Lab07 – Balanceo de Carga AWS</h1>
+    <p style="margin:12px 0 20px;color:#666">Ingresa tus credenciales para continuar</p>
+    <div id="msg"></div>
+    <input type="text"     id="usuario"  placeholder="Usuario (admin / tecsup)">
+    <input type="password" id="password" placeholder="Contraseña (1234 / tecsup)">
+    <button class="btn-primary" onclick="login()">Iniciar sesión</button>
+  </div>
+
+  <!-- APP -->
+  <div id="appSection">
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between">
+      <div>
+        <h1>📦 Gestión de Productos</h1>
+        <span id="instanciaTag" class="badge"></span>
+      </div>
+      <button class="btn-logout" onclick="logout()">Cerrar sesión</button>
+    </div>
+
+    <!-- Formulario agregar / editar -->
+    <div class="card">
+      <h2 id="formTitle">➕ Nuevo Producto</h2>
+      <div id="msg2"></div>
+      <div class="form-row">
+        <input type="hidden" id="editId">
+        <input id="nombre"  placeholder="Nombre *">
+        <input id="precio"  placeholder="Precio *" type="number">
+        <input id="stock"   placeholder="Stock"    type="number">
+      </div>
+      <button class="btn-primary" onclick="guardar()">Guardar</button>
+      <button style="margin-left:8px" onclick="cancelarEdit()">Cancelar</button>
+    </div>
+
+    <!-- Tabla -->
+    <div class="card">
+      <h2>📋 Lista de Productos</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Nombre</th><th>Precio</th><th>Stock</th><th>Acciones</th></tr></thead>
+        <tbody id="tablaBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  function msg(id, texto, tipo) {
+    const el = document.getElementById(id);
+    el.textContent = texto; el.className = tipo; el.style.display = 'block';
+    setTimeout(() => el.style.display = 'none', 3000);
+  }
+
+  async function login() {
+    const r = await fetch('/login', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ usuario: document.getElementById('usuario').value,
+                             password: document.getElementById('password').value })
+    });
+    const d = await r.json();
+    if (d.ok) {
+      document.getElementById('loginSection').style.display = 'none';
+      document.getElementById('appSection').style.display   = 'block';
+      cargarProductos(); verificarInstancia();
+    } else { msg('msg', d.mensaje, 'err'); }
+  }
+
+  async function logout() {
+    await fetch('/logout', { method: 'POST' });
+    document.getElementById('loginSection').style.display = 'block';
+    document.getElementById('appSection').style.display   = 'none';
+  }
+
+  async function verificarInstancia() {
+    const r = await fetch('/health');
+    const d = await r.json();
+    document.getElementById('instanciaTag').textContent = 'Instancia: ' + d.instancia;
+  }
+
+  async function cargarProductos() {
+    const r = await fetch('/productos');
+    const lista = await r.json();
+    const tbody = document.getElementById('tablaBody');
+    tbody.innerHTML = lista.map(p => `
+      <tr>
+        <td>${p.id}</td>
+        <td>${p.nombre}</td>
+        <td>S/ ${parseFloat(p.precio).toFixed(2)}</td>
+        <td>${p.stock}</td>
+        <td>
+          <button class="btn-edit"   onclick="editarFila(${p.id},'${p.nombre}',${p.precio},${p.stock})">Editar</button>
+          <button class="btn-danger" onclick="eliminar(${p.id})" style="margin-left:6px">Eliminar</button>
+        </td>
+      </tr>`).join('');
+  }
+
+  async function guardar() {
+    const id     = document.getElementById('editId').value;
+    const body   = {
+      nombre: document.getElementById('nombre').value,
+      precio: document.getElementById('precio').value,
+      stock:  document.getElementById('stock').value
+    };
+    const url    = id ? `/productos/${id}` : '/productos';
+    const method = id ? 'PUT' : 'POST';
+    const r = await fetch(url, {
+      method, headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    if (r.ok) { msg('msg2', id ? 'Producto actualizado ✔' : 'Producto creado ✔', 'ok'); cancelarEdit(); cargarProductos(); }
+    else       { const d = await r.json(); msg('msg2', d.error, 'err'); }
+  }
+
+  function editarFila(id, nombre, precio, stock) {
+    document.getElementById('editId').value  = id;
+    document.getElementById('nombre').value  = nombre;
+    document.getElementById('precio').value  = precio;
+    document.getElementById('stock').value   = stock;
+    document.getElementById('formTitle').textContent = '✏️ Editar Producto';
+  }
+
+  function cancelarEdit() {
+    ['editId','nombre','precio','stock'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('formTitle').textContent = '➕ Nuevo Producto';
+  }
+
+  async function eliminar(id) {
+    if (!confirm('¿Eliminar este producto?')) return;
+    const r = await fetch(`/productos/${id}`, { method: 'DELETE' });
+    if (r.ok) { msg('msg2', 'Eliminado ✔', 'ok'); cargarProductos(); }
+  }
+</script>
+</body>
+</html>
